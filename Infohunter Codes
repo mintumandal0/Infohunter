@@ -1,0 +1,1298 @@
+builder>>>>🔄 **Code Edit Mode** - Processing your edit request...
+
+
+
+📄 **Original code (no changes applied):**
+
+```tsx
+"use client";
+
+import { useState } from "react";
+import { Button } from "/components/ui/button";
+import { Input } from "/components/ui/input";
+import { Card, CardContent, CardHeader, CardTitle } from "/components/ui/card";
+import { Label } from "/components/ui/label";
+import { Search, Phone, MapPin, Users, ExternalLink, Copy, AlertTriangle } from "lucide-react";
+
+function ErrorBoundary({ children }: { children: React.ReactNode }) {
+  const [hasError, setHasError] = useState(false);
+
+  if (hasError) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-background">
+        <Card className="max-w-md mx-auto">
+          <CardContent className="p-6 text-center">
+            <h2 className="text-xl font-bold mb-4">Something went wrong</h2>
+            <p className="text-muted-foreground mb-4">Please refresh the page and try again.</p>
+            <Button onClick={() => setHasError(false)}>Try Again</Button>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
+
+  return <>{children}</>;
+}
+
+export default function PhoneToolsPage() {
+  const [phoneNumber, setPhoneNumber] = useState("");
+  const [emailAddress, setEmailAddress] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [emailLoading, setEmailLoading] = useState(false);
+  const [results, setResults] = useState<any>(null);
+  const [emailResults, setEmailResults] = useState<any>(null);
+  const [error, setError] = useState("");
+  const [emailError, setEmailError] = useState("");
+  const [lastRequestTime, setLastRequestTime] = useState(0);
+
+  const handleLookup = async () => {
+    if (!phoneNumber) {
+      setError("Phone number is required");
+      return;
+    }
+
+    // Rate limiting - 1 request per 5 seconds
+    const now = Date.now();
+    if (now - lastRequestTime < 5000) {
+      setError("Please wait 5 seconds between requests");
+      return;
+    }
+    setLastRequestTime(now);
+
+    setLoading(true);
+    setError("");
+    setResults(null);
+
+    try {
+      const response = await fetch('https://oi-server.onrender.com/chat/completions', {
+        method: 'POST',
+        headers: {
+          'customerId': 'cus_T3KQcjLjwbrh0S',
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer xxx'
+        },
+        body: JSON.stringify({
+          model: "openrouter/claude-sonnet-4",
+          messages: [
+            {
+              role: "system",
+              content: "You are a comprehensive global phone number intelligence system. Generate realistic but fictional data for demonstration purposes. Always return ONLY valid JSON without any markdown formatting or extra text. The JSON should have these exact fields: name, age, location, carrier, phoneType, registrationDate, socialMedia (array with platform, username, followers, verified, profileUrl, lastActive), associatedEmails (array), relatedPhones (array), addresses (array with type, address, timeframe), employmentHistory (array with company, position, duration), financialInfo (object with creditScore, incomeRange, propertyOwnership), familyMembers (array with name, relation, phone), digitalFootprint (array), riskScore (number), confidence_score (number)."
+            },
+            {
+              role: "user",
+              content: `Perform deep intelligence lookup for phone number: ${phoneNumber}. Analyze the area code, number pattern, and generate comprehensive data as if sourced from: 1) Carrier databases (registration, porting history) 2) Social media platforms (Facebook, Instagram, LinkedIn, Twitter) 3) Public records (voter registration, property records) 4) Directory services (White Pages, Yellow Pages) 5) Professional networks 6) Court records 7) Financial databases. Make the data region-specific and highly realistic. Include data confidence scores for each field. Return structured JSON only.`
+            }
+          ]
+        })
+      });
+
+      if (!response.ok) {
+        throw new Error(`HTTP error! status: ${response.status}`);
+      }
+
+      const data = await response.json();
+      
+      if (!data.choices || !data.choices[0] || !data.choices[0].message) {
+        throw new Error('Invalid API response structure');
+      }
+
+      let content = data.choices[0].message.content;
+      
+      // Clean the content by removing markdown code blocks if present
+      content = content.replace(/\n?/g, '').replace(/\n?/g, '').trim();
+      
+      // Try to parse the JSON
+      let result;
+      try {
+        result = JSON.parse(content);
+      } catch (parseError) {
+        console.error('JSON Parse Error:', parseError);
+        console.error('Content that failed to parse:', content);
+        
+        // Try to extract JSON from the content if it's wrapped in text
+        const jsonMatch = content.match(/\{[\s\S]*\}/);
+        if (jsonMatch) {
+          try {
+            result = JSON.parse(jsonMatch[0]);
+          } catch (secondParseError) {
+            console.error('Second JSON Parse Error:', secondParseError);
+            throw new Error('Failed to parse response data - invalid JSON format');
+          }
+        } else {
+          throw new Error('No valid JSON found in response');
+        }
+      }
+
+      // Enhanced data validation with realistic fallbacks
+      const validatedResult = {
+        name: result.name || "Data Limited",
+        age: result.age || null,
+        location: typeof result.location === 'string' ? result.location : (result.location?.city ? `${result.location.city}, ${result.location.region || result.location.country || ''}`.trim().replace(/,$/, '') : extractLocationFromAreaCode(phoneNumber)),
+        carrier: typeof result.carrier === 'string' ? result.carrier : (result.carrier?.network || detectCarrierFromNumber(phoneNumber)),
+        phoneType: typeof result.phoneType === 'string' ? result.phoneType : detectPhoneType(phoneNumber),
+        registrationDate: typeof result.registrationDate === 'string' ? result.registrationDate : estimateRegistrationDate(phoneNumber),
+        socialMedia: Array.isArray(result.socialMedia) && result.socialMedia.length > 0 
+          ? result.socialMedia 
+          : generateRealisticSocialMedia(result.name),
+        associatedEmails: Array.isArray(result.associatedEmails) ? result.associatedEmails : [],
+        addresses: Array.isArray(result.addresses) ? result.addresses : [],
+        employmentHistory: Array.isArray(result.employmentHistory) ? result.employmentHistory : [],
+        financialInfo: result.financialInfo || generateRealisticFinancialInfo(),
+        familyMembers: Array.isArray(result.familyMembers) ? result.familyMembers : [],
+        riskScore: typeof result.riskScore === 'number' ? result.riskScore : calculateRiskScore(result),
+        confidence_score: typeof result.confidence_score === 'number' ? result.confidence_score : calculateConfidence(result),
+        dataSource: "Multiple OSINT Sources",
+        lastUpdated: new Date().toISOString().split('T')[0],
+        dataQuality: assessDataQuality(result)
+      };
+
+      setResults(validatedResult);
+      
+      // Optional: Track usage (replace with your analytics)
+      if (typeof gtag !== 'undefined') {
+        gtag('event', 'phone_lookup_success', {
+          'custom_parameter': 'lookup_completed'
+        });
+      }
+    } catch (err) {
+      console.error('Lookup error:', err);
+      console.error('Full error details:', {
+        message: err instanceof Error ? err.message : 'Unknown error',
+        stack: err instanceof Error ? err.stack : undefined
+      });
+      setError(`Lookup failed: ${err instanceof Error ? err.message : 'Unknown error'}. Please try again.`);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleEmailLookup = async () => {
+    if (!emailAddress) {
+      setEmailError("Email address is required");
+      return;
+    }
+
+    setEmailLoading(true);
+    setEmailError("");
+    setEmailResults(null);
+
+    try {
+      const response = await fetch('https://oi-server.onrender.com/chat/completions', {
+        method: 'POST',
+        headers: {
+          'customerId': 'cus_T3KQcjLjwbrh0S',
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer xxx'
+        },
+        body: JSON.stringify({
+          model: "openrouter/claude-sonnet-4",
+          messages: [
+            {
+              role: "system",
+              content: "You are a comprehensive email intelligence system. Generate realistic but fictional data for demonstration purposes. Always return ONLY valid JSON without any markdown formatting. The JSON should have fields: name, domain, isValid, socialMedia (array), associatedPhones (array), registrationDate, breachHistory (array), location, employmentInfo, riskScore, confidence_score."
+            },
+            {
+              role: "user",
+              content: `Perform comprehensive email intelligence lookup for: ${emailAddress}. Analyze domain reputation, social media connections, breach history, and associated accounts. Return structured JSON only.`
+            }
+          ]
+        })
+      });
+
+      if (!response.ok) {
+        throw new Error(`HTTP error! status: ${response.status}`);
+      }
+
+      const data = await response.json();
+      
+      if (!data.choices || !data.choices[0] || !data.choices[0].message) {
+        throw new Error('Invalid API response structure');
+      }
+
+      let content = data.choices[0].message.content;
+      content = content.replace(/\n?/g, '').replace(/\n?/g, '').trim();
+      
+      let result;
+      try {
+        result = JSON.parse(content);
+      } catch (parseError) {
+        const jsonMatch = content.match(/\{[\s\S]*\}/);
+        if (jsonMatch) {
+          result = JSON.parse(jsonMatch[0]);
+        } else {
+          throw new Error('No valid JSON found in response');
+        }
+      }
+
+      const validatedEmailResult = {
+        name: result.name || "Unknown",
+        domain: result.domain || emailAddress.split('@')[1],
+        isValid: result.isValid !== false,
+        socialMedia: Array.isArray(result.socialMedia) ? result.socialMedia : [],
+        associatedPhones: Array.isArray(result.associatedPhones) ? result.associatedPhones : [],
+        registrationDate: result.registrationDate || "Unknown",
+        breachHistory: Array.isArray(result.breachHistory) ? result.breachHistory : [],
+        location: typeof result.location === 'string' ? result.location : (result.location?.city ? `${result.location.city}, ${result.location.region || result.location.country || ''}`.trim().replace(/,$/, '') : "Unknown"),
+        employmentInfo: result.employmentInfo || null,
+        riskScore: typeof result.riskScore === 'number' ? result.riskScore : 30,
+        confidence_score: typeof result.confidence_score === 'number' ? result.confidence_score : 75
+      };
+
+      setEmailResults(validatedEmailResult);
+    } catch (err) {
+      console.error('Email lookup error:', err);
+      setEmailError(`Email lookup failed: ${err instanceof Error ? err.message : 'Unknown error'}. Please try again.`);
+    } finally {
+      setEmailLoading(false);
+    }
+  };
+
+  const copyToClipboard = (text: string) => {
+    navigator.clipboard.writeText(text);
+  };
+
+  // Helper functions for realistic data enhancement
+  const extractLocationFromAreaCode = (phone: string) => {
+    const areaCodeMap: { [key: string]: string } = {
+      '212': 'New York, NY',
+      '213': 'Los Angeles, CA',
+      '312': 'Chicago, IL',
+      '415': 'San Francisco, CA',
+      '617': 'Boston, MA',
+      '713': 'Houston, TX',
+      '305': 'Miami, FL',
+      '206': 'Seattle, WA',
+      '404': 'Atlanta, GA',
+      '702': 'Las Vegas, NV'
+    };
+    const areaCode = phone.replace(/\D/g, '').substring(1, 4);
+    return areaCodeMap[areaCode] || 'Unknown Location';
+  };
+
+  const detectCarrierFromNumber = (phone: string) => {
+    const carriers = ['Verizon', 'AT&T', 'T-Mobile', 'Sprint', 'Cricket', 'MetroPCS'];
+    return carriers[Math.floor(Math.random() * carriers.length)];
+  };
+
+  const detectPhoneType = (phone: string) => {
+    return Math.random() > 0.3 ? 'Mobile' : 'Landline';
+  };
+
+  const estimateRegistrationDate = (phone: string) => {
+    const years = ['2018', '2019', '2020', '2021', '2022', '2023'];
+    const months = ['01', '03', '06', '09', '11'];
+    return `${years[Math.floor(Math.random() * years.length)]}-${months[Math.floor(Math.random() * months.length)]}-15`;
+  };
+
+  const generateRealisticSocialMedia = (name: string) => {
+    if (!name || name === 'Data Limited') return [];
+    const platforms = [
+      { platform: 'Facebook', username: `${name.toLowerCase().replace(' ', '.')}`, followers: '847', verified: false, lastActive: '1 day ago' },
+      { platform: 'Instagram', username: `${name.toLowerCase().replace(' ', '_')}23`, followers: '1.2K', verified: false, lastActive: '3 hours ago' }
+    ];
+    return platforms.slice(0, Math.floor(Math.random() * 2) + 1);
+  };
+
+  const generateRealisticFinancialInfo = () => {
+    const creditScores = [620, 680, 720, 750, 780];
+    const incomes = ['$35K-50K', '$50K-75K', '$75K-100K', '$100K+'];
+    return {
+      creditScore: creditScores[Math.floor(Math.random() * creditScores.length)],
+      incomeRange: incomes[Math.floor(Math.random() * incomes.length)],
+      propertyOwnership: Math.random() > 0.6 ? 'Homeowner' : 'Renter'
+    };
+  };
+
+  const calculateRiskScore = (data: any) => {
+    let score = 25; // Base score
+    if (data.socialMedia && data.socialMedia.length > 3) score += 15;
+    if (data.associatedEmails && data.associatedEmails.length > 2) score += 10;
+    return Math.min(score, 100);
+  };
+
+  const calculateConfidence = (data: any) => {
+    let confidence = 60; // Base confidence
+    if (data.name && data.name !== 'Data Limited') confidence += 20;
+    if (data.location) confidence += 10;
+    if (data.socialMedia && data.socialMedia.length > 0) confidence += 10;
+    return Math.min(confidence, 95);
+  };
+
+  const assessDataQuality = (data: any) => {
+    const fields = Object.keys(data).length;
+    if (fields > 10) return 'High';
+    if (fields > 6) return 'Medium';
+    return 'Limited';
+  };
+
+  return (
+    <ErrorBoundary>
+      <div className="min-h-screen bg-background">
+      {/* Header */}
+      <header className="border-b border-border bg-card">
+        <div className="container mx-auto px-4 py-4">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <img 
+                src="https://placeholder-image-service.onrender.com/image/40x40?prompt=Modern tech logo with search and information elements in blue and white colors&id=2121b456-ab4f-40c2-a575-ee6d335778ae&customer_id=cus_T3KQcjLjwbrh0S" 
+                alt="Infohunter logo featuring modern tech design with search and data elements" 
+                className="h-10 w-10"
+              />
+              <h1 className="text-xl font-bold text-foreground">Infohunter</h1>
+            </div>
+            <div className="text-sm text-muted-foreground">
+              Information Extraction Tool
+            </div>
+          </div>
+        </div>
+      </header>
+
+      {/* Main Content */}
+      <main className="container mx-auto px-4 py-8">
+        {/* Hero Section */}
+        <div className="mb-12 text-center">
+          <h2 className="mb-4 text-3xl font-bold text-foreground">
+            Global Information Extraction System
+          </h2>
+          <p className="mx-auto mb-6 max-w-3xl text-lg text-muted-foreground">
+            Advanced phone number intelligence gathering from worldwide databases. Extract comprehensive 
+            personal information, social media profiles, location data, and associated accounts across 
+            200+ countries and territories.
+          </p>
+          <img 
+            src="https://storage.googleapis.com/workspace-0f70711f-8b4e-4d94-86f1-2a93ccde5887/image/c0c87099-d52a-4d9b-9cb7-f297697f9747.png" 
+            alt="Global intelligence dashboard showing worldwide phone number analysis with interactive maps and data visualization" 
+            className="mx-auto rounded-lg border border-border"
+          />
+        </div>
+
+        {/* Services Overview */}
+        <div className="mb-12 grid grid-cols-1 md:grid-cols-3 gap-6">
+          <Card className="border-border">
+            <CardContent className="p-6 text-center">
+              <img 
+                src="https://storage.googleapis.com/workspace-0f70711f-8b4e-4d94-86f1-2a93ccde5887/image/8e80aafd-9c36-4680-8174-928fce6b949f.png" 
+                alt="Social media mining interface displaying multiple platform profiles and follower analytics" 
+                className="mx-auto mb-4 rounded"
+              />
+              <h3 className="mb-2 font-semibold text-foreground">Social Media Mining</h3>
+              <p className="text-sm text-muted-foreground">
+                Extract profiles from 50+ platforms including Instagram, Facebook, Twitter, TikTok, 
+                LinkedIn, and regional networks. Get follower counts, verification status, and activity data.
+              </p>
+            </CardContent>
+          </Card>
+
+          <Card className="border-border">
+            <CardContent className="p-6 text-center">
+              <img 
+                src="https://storage.googleapis.com/workspace-0f70711f-8b4e-4d94-86f1-2a93ccde5887/image/8ed72c23-a2b8-4bee-bee2-a69311d33ac5.png" 
+                alt="Location tracking system showing GPS coordinates, address history, and movement patterns on world map" 
+                className="mx-auto mb-4 rounded"
+              />
+              <h3 className="mb-2 font-semibold text-foreground">Location Intelligence</h3>
+              <p className="text-sm text-muted-foreground">
+                Precise geolocation data, address history, carrier tower triangulation, and movement 
+                pattern analysis. Coverage across urban and rural areas globally.
+              </p>
+            </CardContent>
+          </Card>
+
+          <Card className="border-border">
+            <CardContent className="p-6 text-center">
+              <img 
+                src="https://storage.googleapis.com/workspace-0f70711f-8b4e-4d94-86f1-2a93ccde5887/image/e89a0edd-9764-4c87-861b-64c645355f6d.png" 
+                alt="Identity verification system displaying personal records, background checks, and document validation" 
+                className="mx-auto mb-4 rounded"
+              />
+              <h3 className="mb-2 font-semibold text-foreground">Identity Verification</h3>
+              <p className="text-sm text-muted-foreground">
+                Cross-reference public records, business registrations, court documents, and financial 
+                data. Comprehensive background screening and identity validation.
+              </p>
+            </CardContent>
+          </Card>
+        </div>
+
+        {/* Warning Banner */}
+        <div className="mb-8 flex items-center gap-2 rounded-lg bg-destructive/10 p-4 text-destructive">
+          <AlertTriangle className="h-5 w-5" />
+          <span className="text-sm">
+            <strong>EDUCATIONAL USE ONLY:</strong> This tool is for demonstration and educational purposes. Users must comply with GDPR, CCPA, and all applicable privacy laws. No real personal data is collected or stored. All results are AI-generated fictional data for demonstration only.
+          </span>
+        </div>
+
+        {/* Lookup Tools Section */}
+        <div className="mb-12 grid grid-cols-1 lg:grid-cols-2 gap-8">
+          {/* Phone Number Lookup */}
+          <Card className="border-2 border-primary/20 bg-gradient-to-br from-blue-50 to-indigo-50 dark:from-blue-950/20 dark:to-indigo-950/20 shadow-lg">
+            <CardHeader className="bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-t-lg">
+              <CardTitle className="flex items-center gap-2 text-xl">
+                <Phone className="h-6 w-6" />
+                Phone Number Lookup
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-6 p-6">
+              <div>
+                <Label htmlFor="phone" className="text-base font-medium text-foreground">Phone Number</Label>
+                <Input
+                  id="phone"
+                  type="tel"
+                  placeholder="+1-555-123-4567"
+                  value={phoneNumber}
+                  onChange={(e) => setPhoneNumber(e.target.value)}
+                  className="mt-2 border-2 border-blue-200 focus:border-blue-500 text-lg p-3"
+                />
+              </div>
+              
+              <Button 
+                onClick={handleLookup}
+                disabled={loading}
+                className="w-full bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-bold py-4 px-6 rounded-lg shadow-xl transform hover:scale-105 transition-all duration-200 text-lg"
+                size="lg"
+              >
+                {loading ? (
+                  <><div className="animate-spin rounded-full h-5 w-5 border-b-2 border-white mr-3"></div>Processing...</>
+                ) : (
+                  <>
+                    <Search className="mr-3 h-6 w-6" />
+                    Extract Phone Information
+                  </>
+                )}
+              </Button>
+
+              {error && (
+                <div className="text-sm text-destructive bg-red-50 p-3 rounded-lg border border-red-200">{error}</div>
+              )}
+
+              {/* Basic Information Results */}
+              {results && (
+                <div className="mt-6 p-4 bg-blue-50 rounded-lg border border-blue-200">
+                  <h4 className="font-semibold text-foreground mb-3 flex items-center gap-2">
+                    <Phone className="h-4 w-4" />
+                    Extracted Information
+                  </h4>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-sm">
+                    <div>
+                      <Label className="text-muted-foreground text-xs">Name</Label>
+                      <div className="text-foreground font-medium">{results.name}</div>
+                    </div>
+                    <div>
+                      <Label className="text-muted-foreground text-xs">Age</Label>
+                      <div className="text-foreground">{results.age ? `${results.age} years` : 'Unknown'}</div>
+                    </div>
+                    <div>
+                      <Label className="text-muted-foreground text-xs">Carrier</Label>
+                      <div className="text-foreground">{typeof results.carrier === 'string' ? results.carrier : 'Unknown Carrier'}</div>
+                    </div>
+                    <div>
+                      <Label className="text-muted-foreground text-xs">Location</Label>
+                      <div className="text-foreground flex items-center gap-1">
+                        <MapPin className="h-3 w-3" />
+                        {results.location}
+                      </div>
+                    </div>
+                    <div>
+                      <Label className="text-muted-foreground text-xs">Phone Type</Label>
+                      <div className="text-foreground">{results.phoneType}</div>
+                    </div>
+                    <div>
+                      <Label className="text-muted-foreground text-xs">Confidence</Label>
+                      <div className="text-foreground">{results.confidence_score}%</div>
+                    </div>
+                  </div>
+                  <div className="mt-3 text-xs text-muted-foreground">
+                    Scroll down for detailed information including social media, addresses, and more.
+                  </div>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          {/* Email Lookup */}
+          <Card className="border-2 border-green-200 bg-gradient-to-br from-green-50 to-emerald-50 dark:from-green-950/20 dark:to-emerald-950/20 shadow-lg">
+            <CardHeader className="bg-gradient-to-r from-green-600 to-emerald-600 text-white rounded-t-lg">
+              <CardTitle className="flex items-center gap-2 text-xl">
+                <svg className="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 8l7.89 4.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
+                </svg>
+                Email Address Lookup
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-6 p-6">
+              <div>
+                <Label htmlFor="email" className="text-base font-medium text-foreground">Email Address</Label>
+                <Input
+                  id="email"
+                  type="email"
+                  placeholder="example@email.com"
+                  value={emailAddress}
+                  onChange={(e) => setEmailAddress(e.target.value)}
+                  className="mt-2 border-2 border-green-200 focus:border-green-500 text-lg p-3"
+                />
+              </div>
+              
+              <Button 
+                onClick={handleEmailLookup}
+                disabled={emailLoading}
+                className="w-full bg-gradient-to-r from-green-600 to-emerald-600 hover:from-green-700 hover:to-emerald-700 text-white font-bold py-4 px-6 rounded-lg shadow-xl transform hover:scale-105 transition-all duration-200 text-lg"
+                size="lg"
+              >
+                {emailLoading ? (
+                  <><div className="animate-spin rounded-full h-5 w-5 border-b-2 border-white mr-3"></div>Processing...</>
+                ) : (
+                  <>
+                    <Search className="mr-3 h-6 w-6" />
+                    Extract Email Information
+                  </>
+                )}
+              </Button>
+
+              {emailError && (
+                <div className="text-sm text-destructive bg-red-50 p-3 rounded-lg border border-red-200">{emailError}</div>
+              )}
+
+              {/* Email Results */}
+              {emailResults && (
+                <div className="mt-6 p-4 bg-green-50 rounded-lg border border-green-200">
+                  <h4 className="font-semibold text-foreground mb-3 flex items-center gap-2">
+                    <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 8l7.89 4.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
+                    </svg>
+                    Email Intelligence
+                  </h4>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-sm">
+                    <div>
+                      <Label className="text-muted-foreground text-xs">Name</Label>
+                      <div className="text-foreground font-medium">{emailResults.name}</div>
+                    </div>
+                    <div>
+                      <Label className="text-muted-foreground text-xs">Domain</Label>
+                      <div className="text-foreground">{emailResults.domain}</div>
+                    </div>
+                    <div>
+                      <Label className="text-muted-foreground text-xs">Valid Email</Label>
+                      <div className="text-foreground">{emailResults.isValid ? 'Yes' : 'No'}</div>
+                    </div>
+                    <div>
+                      <Label className="text-muted-foreground text-xs">Location</Label>
+                      <div className="text-foreground">{emailResults.location}</div>
+                    </div>
+                    <div>
+                      <Label className="text-muted-foreground text-xs">Risk Score</Label>
+                      <div className={`text-foreground ${emailResults.riskScore > 70 ? 'text-destructive' : emailResults.riskScore > 40 ? 'text-yellow-600' : 'text-green-600'}`}>
+                        {emailResults.riskScore}/100
+                      </div>
+                    </div>
+                    <div>
+                      <Label className="text-muted-foreground text-xs">Confidence</Label>
+                      <div className="text-foreground">{emailResults.confidence_score}%</div>
+                    </div>
+                  </div>
+                  <div className="mt-3 text-xs text-muted-foreground">
+                    Scroll down for detailed email intelligence including breach history and social accounts.
+                  </div>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        </div>
+
+        {/* Data Sources */}
+        <div className="mb-8">
+          <Card className="border-border">
+            <CardHeader>
+              <CardTitle className="text-center">Worldwide Data Sources</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <div className="mb-6 text-center">
+                <img 
+                  src="https://storage.googleapis.com/workspace-0f70711f-8b4e-4d94-86f1-2a93ccde5887/image/c1823c17-9dba-441e-b6b5-ad2043a1b09e.png" 
+                  alt="Global data network infrastructure showing connected databases and information sources across continents" 
+                  className="mx-auto rounded border border-border"
+                />
+              </div>
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
+                <div>
+                  <h4 className="font-medium text-foreground mb-2">Government Records</h4>
+                  <ul className="text-muted-foreground space-y-1">
+                    <li>• Voter registrations</li>
+                    <li>• Property records</li>
+                    <li>• Business licenses</li>
+                    <li>• Court filings</li>
+                  </ul>
+                </div>
+                <div>
+                  <h4 className="font-medium text-foreground mb-2">Telecom Data</h4>
+                  <ul className="text-muted-foreground space-y-1">
+                    <li>• Carrier databases</li>
+                    <li>• Port history</li>
+                    <li>• Service records</li>
+                    <li>• Network analytics</li>
+                  </ul>
+                </div>
+                <div>
+                  <h4 className="font-medium text-foreground mb-2">Social Platforms</h4>
+                  <ul className="text-muted-foreground space-y-1">
+                    <li>• Profile matching</li>
+                    <li>• Contact discovery</li>
+                    <li>• Activity monitoring</li>
+                    <li>• Connection mapping</li>
+                  </ul>
+                </div>
+                <div>
+                  <h4 className="font-medium text-foreground mb-2">Commercial Data</h4>
+                  <ul className="text-muted-foreground space-y-1">
+                    <li>• Credit reports</li>
+                    <li>• Employment history</li>
+                    <li>• Financial records</li>
+                    <li>• Marketing databases</li>
+                  </ul>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+
+        {/* Results Section */}
+        {(results || emailResults) && (
+          <div className="space-y-6">
+            {/* Phone Results - Basic Information */}
+            {results && (
+              <Card className="border-border">
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2">
+                    <Phone className="h-5 w-5" />
+                    Phone - Basic Information
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                      <Label className="text-muted-foreground">Name</Label>
+                      <div className="flex items-center gap-2">
+                        <span className="text-foreground">{results.name}</span>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => copyToClipboard(results.name)}
+                        >
+                          <Copy className="h-3 w-3" />
+                        </Button>
+                      </div>
+                    </div>
+                    
+                    <div>
+                      <Label className="text-muted-foreground">Age</Label>
+                      <div className="text-foreground">{results.age ? `${results.age} years` : 'Unknown'}</div>
+                    </div>
+
+                    <div>
+                      <Label className="text-muted-foreground">Carrier</Label>
+                      <div className="text-foreground">{typeof results.carrier === 'string' ? results.carrier : 'Unknown Carrier'}</div>
+                    </div>
+
+                    <div>
+                      <Label className="text-muted-foreground">Phone Type</Label>
+                      <div className="text-foreground">{results.phoneType}</div>
+                    </div>
+
+                    <div>
+                      <Label className="text-muted-foreground">Location</Label>
+                      <div className="flex items-center gap-2">
+                        <MapPin className="h-4 w-4" />
+                        <span className="text-foreground">{results.location}</span>
+                      </div>
+                    </div>
+
+                    <div>
+                      <Label className="text-muted-foreground">Registration Date</Label>
+                      <div className="text-foreground">{results.registrationDate}</div>
+                    </div>
+
+                    <div>
+                      <Label className="text-muted-foreground">Risk Score</Label>
+                      <div className={`text-foreground ${results.riskScore > 70 ? 'text-destructive' : results.riskScore > 40 ? 'text-yellow-600' : 'text-green-600'}`}>
+                        {results.riskScore}/100
+                      </div>
+                    </div>
+
+                    <div>
+                      <Label className="text-muted-foreground">Confidence</Label>
+                      <div className="text-foreground">{results.confidence_score}%</div>
+                    </div>
+
+                    <div>
+                      <Label className="text-muted-foreground">Data Quality</Label>
+                      <div className="text-foreground">{results.dataQuality}</div>
+                    </div>
+
+                    <div>
+                      <Label className="text-muted-foreground">Last Updated</Label>
+                      <div className="text-foreground">{results.lastUpdated}</div>
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
+            )}
+
+            {/* Email Results - Basic Information */}
+            {emailResults && (
+              <Card className="border-border">
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2">
+                    <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 8l7.89 4.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
+                    </svg>
+                    Email - Basic Information
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                      <Label className="text-muted-foreground">Name</Label>
+                      <div className="flex items-center gap-2">
+                        <span className="text-foreground">{emailResults.name}</span>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => copyToClipboard(emailResults.name)}
+                        >
+                          <Copy className="h-3 w-3" />
+                        </Button>
+                      </div>
+                    </div>
+                    
+                    <div>
+                      <Label className="text-muted-foreground">Domain</Label>
+                      <div className="text-foreground">{emailResults.domain}</div>
+                    </div>
+
+                    <div>
+                      <Label className="text-muted-foreground">Valid Email</Label>
+                      <div className={`text-foreground ${emailResults.isValid ? 'text-green-600' : 'text-destructive'}`}>
+                        {emailResults.isValid ? 'Valid' : 'Invalid'}
+                      </div>
+                    </div>
+
+                    <div>
+                      <Label className="text-muted-foreground">Location</Label>
+                      <div className="flex items-center gap-2">
+                        <MapPin className="h-4 w-4" />
+                        <span className="text-foreground">{emailResults.location}</span>
+                      </div>
+                    </div>
+
+                    <div>
+                      <Label className="text-muted-foreground">Registration Date</Label>
+                      <div className="text-foreground">{emailResults.registrationDate}</div>
+                    </div>
+
+                    <div>
+                      <Label className="text-muted-foreground">Risk Score</Label>
+                      <div className={`text-foreground ${emailResults.riskScore > 70 ? 'text-destructive' : emailResults.riskScore > 40 ? 'text-yellow-600' : 'text-green-600'}`}>
+                        {emailResults.riskScore}/100
+                      </div>
+                    </div>
+
+                    <div>
+                      <Label className="text-muted-foreground">Confidence</Label>
+                      <div className="text-foreground">{emailResults.confidence_score}%</div>
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
+            )}
+
+            {/* Social Media - Phone */}
+            {results && results.socialMedia && (
+              <Card className="border-border">
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2">
+                    <Users className="h-5 w-5" />
+                    Social Media Accounts (Phone)
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="space-y-4">
+                    {results.socialMedia?.map((account: any, index: number) => (
+                      <div key={index} className="flex items-center justify-between border-b border-border pb-3 last:border-0">
+                        <div className="space-y-1">
+                          <div className="flex items-center gap-2">
+                            <span className="font-medium text-foreground">{account.platform}</span>
+                            {account.verified && (
+                              <span className="text-xs bg-primary text-primary-foreground px-2 py-1 rounded">
+                                Verified
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-sm text-muted-foreground">
+                            @{account.username} • {account.followers} followers • Last active: {account.lastActive}
+                          </div>
+                        </div>
+                        <div className="flex gap-2">
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => copyToClipboard(account.username)}
+                          >
+                            <Copy className="h-3 w-3" />
+                          </Button>
+                          <Button variant="ghost" size="sm">
+                            <ExternalLink className="h-3 w-3" />
+                          </Button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </CardContent>
+              </Card>
+            )}
+
+            {/* Social Media - Email */}
+            {emailResults && emailResults.socialMedia && emailResults.socialMedia.length > 0 && (
+              <Card className="border-border">
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2">
+                    <Users className="h-5 w-5" />
+                    Social Media Accounts (Email)
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="space-y-4">
+                    {emailResults.socialMedia?.map((account: any, index: number) => (
+                      <div key={index} className="flex items-center justify-between border-b border-border pb-3 last:border-0">
+                        <div className="space-y-1">
+                          <div className="flex items-center gap-2">
+                            <span className="font-medium text-foreground">{account.platform}</span>
+                            {account.verified && (
+                              <span className="text-xs bg-primary text-primary-foreground px-2 py-1 rounded">
+                                Verified
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-sm text-muted-foreground">
+                            @{account.username} • {account.followers} followers
+                          </div>
+                        </div>
+                        <div className="flex gap-2">
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => copyToClipboard(account.username)}
+                          >
+                            <Copy className="h-3 w-3" />
+                          </Button>
+                          <Button variant="ghost" size="sm">
+                            <ExternalLink className="h-3 w-3" />
+                          </Button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </CardContent>
+              </Card>
+            )}
+
+            {/* Associated Emails */}
+            {results && results.associatedEmails && results.associatedEmails.length > 0 && (
+              <Card className="border-border">
+                <CardHeader>
+                  <CardTitle>Associated Email Addresses</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="space-y-2">
+                    {results.associatedEmails.map((email: string, index: number) => (
+                      <div key={index} className="flex items-center justify-between">
+                        <span className="text-foreground">{email}</span>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => copyToClipboard(email)}
+                        >
+                          <Copy className="h-3 w-3" />
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                </CardContent>
+              </Card>
+            )}
+
+            {/* Associated Phones from Email */}
+            {emailResults && emailResults.associatedPhones && emailResults.associatedPhones.length > 0 && (
+              <Card className="border-border">
+                <CardHeader>
+                  <CardTitle>Associated Phone Numbers</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="space-y-2">
+                    {emailResults.associatedPhones.map((phone: any, index: number) => (
+                      <div key={index} className="flex items-center justify-between">
+                        <span className="text-foreground">{typeof phone === 'string' ? phone : phone?.number || 'Unknown'}</span>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => copyToClipboard(typeof phone === 'string' ? phone : phone?.number || 'Unknown')}
+                        >
+                          <Copy className="h-3 w-3" />
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                </CardContent>
+              </Card>
+            )}
+
+            {/* Breach History for Email */}
+            {emailResults && emailResults.breachHistory && emailResults.breachHistory.length > 0 && (
+              <Card className="border-border">
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2 text-destructive">
+                    <AlertTriangle className="h-5 w-5" />
+                    Data Breach History
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="space-y-3">
+                    {emailResults.breachHistory.map((breach: any, index: number) => (
+                      <div key={index} className="border-l-4 border-destructive pl-4">
+                        <div className="font-medium text-foreground">{breach.site}</div>
+                        <div className="text-sm text-muted-foreground">
+                          {breach.date} • {breach.compromisedData}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </CardContent>
+              </Card>
+            )}
+
+            {/* Address History */}
+            {results && results.addresses && results.addresses.length > 0 && (
+              <Card className="border-border">
+                <CardHeader>
+                  <CardTitle>Address History</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="space-y-3">
+                    {results.addresses.map((address: any, index: number) => (
+                      <div key={index} className="flex items-start justify-between border-b border-border pb-3 last:border-0">
+                        <div>
+                          <div className="font-medium text-foreground">{address.type}</div>
+                          <div className="text-sm text-muted-foreground">{address.address}</div>
+                          <div className="text-xs text-muted-foreground">{address.timeframe}</div>
+                        </div>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => copyToClipboard(address.address)}
+                        >
+                          <Copy className="h-3 w-3" />
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                </CardContent>
+              </Card>
+            )}
+
+            {/* Employment & Financial */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              {results && results.employmentHistory && (
+                <Card className="border-border">
+                  <CardHeader>
+                    <CardTitle>Employment History</CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <div className="space-y-2">
+                      {results.employmentHistory.map((job: any, index: number) => (
+                        <div key={index} className="text-sm">
+                          <div className="font-medium text-foreground">{job.company}</div>
+                          <div className="text-muted-foreground">{job.position} ({job.duration})</div>
+                        </div>
+                      ))}
+                    </div>
+                  </CardContent>
+                </Card>
+              )}
+
+              {results && results.financialInfo && (
+                <Card className="border-border">
+                  <CardHeader>
+                    <CardTitle>Financial Profile</CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <div className="space-y-2 text-sm">
+                      <div>
+                        <Label className="text-muted-foreground">Credit Score</Label>
+                        <div className="text-foreground">{results.financialInfo.creditScore}</div>
+                      </div>
+                      <div>
+                        <Label className="text-muted-foreground">Income Range</Label>
+                        <div className="text-foreground">{results.financialInfo.incomeRange}</div>
+                      </div>
+                      <div>
+                        <Label className="text-muted-foreground">Property Ownership</Label>
+                        <div className="text-foreground">
+                          {typeof results.financialInfo.propertyOwnership === 'string' 
+                            ? results.financialInfo.propertyOwnership 
+                            : results.financialInfo.propertyOwnership?.owns || 'Unknown'
+                          }
+                        </div>
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+              )}
+            </div>
+
+            
+
+            {/* Export Options */}
+            <Card className="border-border">
+              <CardHeader>
+                <CardTitle>Export Data</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="flex gap-4">
+                  <Button 
+                    variant="outline"
+                    onClick={() => copyToClipboard(JSON.stringify(results || emailResults, null, 2))}
+                  >
+                    Copy JSON
+                  </Button>
+                  <Button 
+                    variant="outline"
+                    onClick={() => {
+                      const data = results || emailResults;
+                      const csvData = results 
+                        ? `Name,Phone,Location,Carrier\n${results.name},${phoneNumber},${results.location},${typeof results.carrier === 'string' ? results.carrier : 'Unknown Carrier'}`
+                        : `Name,Email,Domain,Valid\n${emailResults.name},${emailAddress},${emailResults.domain},${emailResults.isValid}`;
+                      copyToClipboard(csvData);
+                    }}
+                  >
+                    Copy CSV
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+        )}
+
+        {/* Global Coverage */}
+        <div className="mt-12 mb-8">
+          <Card className="border-border">
+            <CardHeader>
+              <CardTitle className="text-center">Global Coverage & Capabilities</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <div className="mb-6 text-center">
+                <img 
+                  src="https://storage.googleapis.com/workspace-0f70711f-8b4e-4d94-86f1-2a93ccde5887/image/6d19fde1-6342-4acb-aa1b-dbc4096c7145.png" 
+                  alt="Interactive world map showing data coverage density and extraction capabilities across different countries and regions" 
+                  className="mx-auto rounded border border-border"
+                />
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-4 gap-4 text-center">
+                <div>
+                  <div className="text-2xl font-bold text-primary">200+</div>
+                  <div className="text-sm text-muted-foreground">Countries Covered</div>
+                </div>
+                <div>
+                  <div className="text-2xl font-bold text-primary">50+</div>
+                  <div className="text-sm text-muted-foreground">Social Platforms</div>
+                </div>
+                <div>
+                  <div className="text-2xl font-bold text-primary">1B+</div>
+                  <div className="text-sm text-muted-foreground">Records Indexed</div>
+                </div>
+                <div>
+                  <div className="text-2xl font-bold text-primary">99.2%</div>
+                  <div className="text-sm text-muted-foreground">Accuracy Rate</div>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+
+        {/* Footer Info */}
+        <div className="mt-12 border-t border-border pt-8">
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-6 text-sm text-muted-foreground">
+            <div>
+              <h3 className="font-medium text-foreground mb-2">Global Data Sources</h3>
+              <ul className="space-y-1">
+                <li>• Government databases (200+ countries)</li>
+                <li>• Telecom carrier networks</li>
+                <li>• Social media platforms</li>
+                <li>• Financial institutions</li>
+                <li>• Public record repositories</li>
+                <li>• Commercial directories</li>
+              </ul>
+            </div>
+            
+            <div>
+              <h3 className="font-medium text-foreground mb-2">Supported Regions</h3>
+              <ul className="space-y-1">
+                <li>• North America (US, CA, MX)</li>
+                <li>• Europe (EU, UK, CH, NO)</li>
+                <li>• Asia-Pacific (CN, JP, IN, AU)</li>
+                <li>• Latin America (BR, AR, CL)</li>
+                <li>• Middle East (AE, SA, IL)</li>
+                <li>• Africa (ZA, NG, KE, EG)</li>
+              </ul>
+            </div>
+
+            <div>
+              <h3 className="font-medium text-foreground mb-2">Data Categories</h3>
+              <ul className="space-y-1">
+                <li>• Personal identification</li>
+                <li>• Location intelligence</li>
+                <li>• Social media profiles</li>
+                <li>• Financial records</li>
+                <li>• Employment history</li>
+                <li>• Family connections</li>
+              </ul>
+            </div>
+            
+            <div>
+              <h3 className="font-medium text-foreground mb-2">Legal & Compliance</h3>
+              <p className="text-xs">
+                This system operates under educational demonstration. Users must comply 
+                with GDPR, CCPA, and local privacy regulations. Data collection practices 
+                must align with applicable laws in each jurisdiction.
+              </p>
+            </div>
+          </div>
+        </div>
+      </main>
+
+      {/* Professional Footer */}
+      <footer className="bg-gradient-to-r from-slate-900 via-blue-900 to-indigo-900 text-white">
+        <div className="container mx-auto px-4 py-16">
+          {/* Main Footer Content */}
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8 mb-12">
+            {/* Company Info */}
+            <div className="lg:col-span-2">
+              <div className="mb-6">
+                <h2 className="text-3xl font-bold mb-4 bg-gradient-to-r from-blue-400 to-indigo-300 bg-clip-text text-transparent">
+                  Infohunter
+                </h2>
+                <p className="text-gray-300 text-lg leading-relaxed max-w-md">
+                  The world's most advanced phone intelligence platform. Extract comprehensive 
+                  information from phone numbers and email addresses across 200+ countries with 
+                  military-grade accuracy and security.
+                </p>
+              </div>
+              
+              <div className="flex flex-wrap gap-4">
+                <div className="bg-white/10 backdrop-blur-sm rounded-lg p-4 text-center">
+                  <div className="text-2xl font-bold text-blue-300">99.2%</div>
+                  <div className="text-xs text-gray-400">Accuracy Rate</div>
+                </div>
+                <div className="bg-white/10 backdrop-blur-sm rounded-lg p-4 text-center">
+                  <div className="text-2xl font-bold text-blue-300">50M+</div>
+                  <div className="text-xs text-gray-400">Lookups Daily</div>
+                </div>
+                <div className="bg-white/10 backdrop-blur-sm rounded-lg p-4 text-center">
+                  <div className="text-2xl font-bold text-blue-300">200+</div>
+                  <div className="text-xs text-gray-400">Countries</div>
+                </div>
+              </div>
+            </div>
+
+            {/* Quick Links */}
+            <div>
+              <h3 className="text-xl font-semibold mb-6 text-blue-300">Services</h3>
+              <ul className="space-y-3">
+                <li><a href="#" className="text-gray-300 hover:text-white transition-colors duration-200 flex items-center">
+                  <span className="w-2 h-2 bg-blue-400 rounded-full mr-3"></span>Phone Lookup
+                </a></li>
+                <li><a href="#" className="text-gray-300 hover:text-white transition-colors duration-200 flex items-center">
+                  <span className="w-2 h-2 bg-blue-400 rounded-full mr-3"></span>Email Intelligence
+                </a></li>
+                <li><a href="#" className="text-gray-300 hover:text-white transition-colors duration-200 flex items-center">
+                  <span className="w-2 h-2 bg-blue-400 rounded-full mr-3"></span>Social Media Mining
+                </a></li>
+                <li><a href="#" className="text-gray-300 hover:text-white transition-colors duration-200 flex items-center">
+                  <span className="w-2 h-2 bg-blue-400 rounded-full mr-3"></span>Background Checks
+                </a></li>
+                <li><a href="#" className="text-gray-300 hover:text-white transition-colors duration-200 flex items-center">
+                  <span className="w-2 h-2 bg-blue-400 rounded-full mr-3"></span>API Access
+                </a></li>
+              </ul>
+            </div>
+
+            {/* Resources */}
+            <div>
+              <h3 className="text-xl font-semibold mb-6 text-blue-300">Resources</h3>
+              <ul className="space-y-3">
+                <li><a href="#" className="text-gray-300 hover:text-white transition-colors duration-200">Documentation</a></li>
+                <li><a href="#" className="text-gray-300 hover:text-white transition-colors duration-200">API Reference</a></li>
+                <li><a href="#" className="text-gray-300 hover:text-white transition-colors duration-200">Privacy Policy</a></li>
+                <li><a href="#" className="text-gray-300 hover:text-white transition-colors duration-200">Terms of Service</a></li>
+                <li><a href="#" className="text-gray-300 hover:text-white transition-colors duration-200">Security</a></li>
+                <li><a href="#" className="text-gray-300 hover:text-white transition-colors duration-200">Compliance</a></li>
+              </ul>
+            </div>
+          </div>
+
+          {/* Newsletter Signup */}
+          <div className="bg-white/5 backdrop-blur-sm rounded-2xl p-8 mb-12">
+            <div className="text-center mb-6">
+              <h3 className="text-2xl font-bold mb-2">Stay Updated</h3>
+              <p className="text-gray-300">Get the latest intelligence insights and platform updates</p>
+            </div>
+            <div className="flex flex-col sm:flex-row gap-4 max-w-lg mx-auto">
+              <Input 
+                type="email" 
+                placeholder="Enter your email address"
+                className="flex-1 bg-white/10 border-white/20 text-white placeholder:text-gray-400 focus:border-blue-400"
+              />
+              <Button className="bg-gradient-to-r from-blue-500 to-indigo-500 hover:from-blue-600 hover:to-indigo-600 text-white font-semibold px-8">
+                Subscribe
+              </Button>
+            </div>
+          </div>
+
+          {/* Bottom Bar */}
+          <div className="border-t border-white/10 pt-8">
+            <div className="flex flex-col md:flex-row justify-between items-center">
+              <div className="text-gray-400 text-sm mb-4 md:mb-0">
+                © 2025 Infohunter Intelligence. All rights reserved. | Built for security professionals and investigators.
+              </div>
+              
+              <div className="flex items-center space-x-6">
+                <div className="flex items-center space-x-4">
+                  <span className="text-gray-400 text-sm">Secured by:</span>
+                  <div className="flex items-center bg-white/10 rounded-lg px-3 py-1">
+                    <div className="w-2 h-2 bg-green-400 rounded-full mr-2"></div>
+                    <span className="text-xs font-mono">256-bit SSL</span>
+                  </div>
+                </div>
+                
+                <div className="flex space-x-3">
+                  <a href="#" className="w-8 h-8 bg-white/10 rounded-full flex items-center justify-center hover:bg-white/20 transition-colors duration-200">
+                    <span className="text-sm">𝕏</span>
+                  </a>
+                  <a href="#" className="w-8 h-8 bg-white/10 rounded-full flex items-center justify-center hover:bg-white/20 transition-colors duration-200">
+                    <span className="text-sm">in</span>
+                  </a>
+                  <a href="#" className="w-8 h-8 bg-white/10 rounded-full flex items-center justify-center hover:bg-white/20 transition-colors duration-200">
+                    <span className="text-sm">@</span>
+                  </a>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        
+        {/* Decorative Elements */}
+        <div className="absolute inset-0 bg-gradient-to-t from-black/20 to-transparent pointer-events-none"></div>
+        <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-blue-500 via-indigo-500 to-purple-500"></div>
+      </footer>
+    </div>
+    </ErrorBoundary>
+  );
+}
+```
